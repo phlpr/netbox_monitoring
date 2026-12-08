@@ -22,6 +22,34 @@ class MonitoredAssetTests(MonitoringTestCase):
         self.api = APIClient()
         self.api.force_authenticate(self.admin)
 
+    def test_netbox_openapi_schema_includes_monitoring_assets(self):
+        response = self.api.get("/api/schema/?format=json")
+        self.assertEqual(response.status_code, 200)
+        schema = response.json()
+        paths = schema["paths"]
+        components = schema["components"]["schemas"]
+        for path in (
+            "assets/",
+            "assets/{object_type}/{id}/config/",
+            "assets/{object_type}/{id}/base-config/",
+            "monitoring-effective/{object_type}/{id}/",
+        ):
+            with self.subTest(path=path):
+                operation = paths[f"/api/plugins/monitoring/{path}"]["get"]
+                self.assertTrue(operation["description"])
+                body = operation["responses"]["200"]["content"]["application/json"]["schema"]
+                component = components[body["$ref"].split("/")[-1]]
+                if path == "assets/":
+                    self.assertEqual(
+                        {p["name"] for p in operation["parameters"] if p["in"] == "query"}, {"limit", "offset"}
+                    )
+                    self.assertEqual(set(component["properties"]), {"count", "next", "previous", "results"})
+                    item_ref = component["properties"]["results"]["items"]["$ref"]
+                    self.assertIn("config_url", components[item_ref.split("/")[-1]]["properties"])
+                else:
+                    self.assertIn("checks", component["required"])
+                    self.assertEqual("config_hash" in component["required"], path.startswith("assets/"))
+
     def test_one_call_config_is_complete_for_devices_and_vms(self):
         self.make_override()
         for asset in (self.vm, self.device):

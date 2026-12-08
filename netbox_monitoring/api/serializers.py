@@ -83,7 +83,7 @@ class MonitoringProfileSerializer(MonitoringSerializerMixin, PrimaryModelSeriali
 class MonitoringCheckKeySerializer(MonitoringSerializerMixin, PrimaryModelSerializer):
     default_parameters = serializers.SerializerMethodField()
 
-    def get_default_parameters(self, obj):
+    def get_default_parameters(self, obj) -> dict:
         from copy import deepcopy
 
         return deepcopy(DEFAULTS[obj.check_type])
@@ -193,3 +193,48 @@ class MonitoringProfileAssignmentSerializer(MonitoringSerializerMixin, PrimaryMo
             "last_updated",
         )
         brief_fields = ("id", "url", "display", "profile", "weight", "enabled")
+
+
+class MonitoringAssetReferenceSerializer(serializers.Serializer):
+    object_type = serializers.CharField()
+    id = serializers.IntegerField()
+    name = serializers.CharField()
+
+
+class MonitoringProfileSummarySerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    name = serializers.CharField()
+    status = serializers.ChoiceField(choices=MonitoringProfileStatusChoices)
+
+
+class MonitoringAssignedProfileSerializer(MonitoringProfileSummarySerializer):
+    assignment_id = serializers.IntegerField()
+    weight = serializers.IntegerField()
+
+
+class MonitoringDiscoveredAssetSerializer(MonitoringAssetReferenceSerializer):
+    profiles = MonitoringAssignedProfileSerializer(many=True)
+    config_url = serializers.URLField()
+
+
+class MonitoringResolvedCheckSerializer(serializers.Serializer):
+    key = serializers.CharField()
+    check_type = serializers.CharField()
+    target = serializers.CharField(allow_blank=True)
+    parameters = serializers.DictField()
+    enabled = serializers.BooleanField()
+    source = serializers.DictField()
+
+
+class MonitoringAssetConfigSerializer(serializers.Serializer):
+    schema_version = serializers.IntegerField()
+    asset = MonitoringAssetReferenceSerializer()
+    configured = serializers.BooleanField()
+    profiles = MonitoringAssignedProfileSerializer(many=True)
+    profile = MonitoringProfileSummarySerializer(allow_null=True)
+    checks = MonitoringResolvedCheckSerializer(many=True)
+    config_hash = serializers.CharField()
+
+
+class MonitoringEffectiveConfigSerializer(MonitoringAssetConfigSerializer):
+    config_hash = serializers.CharField(required=False, help_text="Present when monitoring is configured.")
