@@ -4,6 +4,13 @@ All notable changes to NetBox Monitoring are documented here.
 
 ## Unreleased
 
+## 0.2.2 - 2026-12-08
+
+### Fixed
+
+- Fix OpenAPI schema generation for the monitoring asset endpoints. The JSON
+  schema now describes paginated asset discovery and per-asset configuration responses.
+
 ## 0.2.1 - 2026-11-14
 
 ### Changed

@@ -3,6 +3,8 @@
 from django.apps import apps
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.shortcuts import get_object_or_404
+from drf_spectacular.openapi import AutoSchema
+from drf_spectacular.utils import extend_schema
 from netbox.api.viewsets import NetBoxModelViewSet
 from rest_framework import serializers
 from rest_framework.decorators import action
@@ -30,9 +32,12 @@ from ..monitoring_filtersets import (
 from ..monitoring_models import assigned_assets
 from ..monitoring_resolver import resolve_monitoring
 from .serializers import (
+    MonitoringAssetConfigSerializer,
     MonitoringAssetOverrideSerializer,
     MonitoringCheckKeySerializer,
     MonitoringCheckRuleSerializer,
+    MonitoringDiscoveredAssetSerializer,
+    MonitoringEffectiveConfigSerializer,
     MonitoringProfileAssignmentSerializer,
     MonitoringProfileSerializer,
 )
@@ -92,8 +97,16 @@ class MonitoringProfileAssignmentViewSet(MonitoringViewSet):
     filterset_class = MonitoringProfileAssignmentFilterSet
 
 
-class MonitoringEffectiveView(APIView):
+class MonitoringAssetAPIView(APIView):
     permission_classes = (IsAuthenticated,)
+    # Asset exports span models, so NetBox's model-based schema introspection does not apply.
+    schema = AutoSchema()
+
+
+class MonitoringEffectiveView(MonitoringAssetAPIView):
+    """Return the effective monitoring configuration, including for unconfigured assets."""
+
+    serializer_class = MonitoringEffectiveConfigSerializer
     include_overrides = True
 
     def get(self, request, object_type, pk):
@@ -113,6 +126,8 @@ class MonitoringEffectiveView(APIView):
 class MonitoringAssetConfigView(MonitoringEffectiveView):
     """One authenticated GET returns the complete configuration for an asset."""
 
+    serializer_class = MonitoringAssetConfigSerializer
+
     def get(self, request, object_type, pk):
         response = super().get(request, object_type, pk)
         if not response.data["configured"]:
@@ -120,8 +135,16 @@ class MonitoringAssetConfigView(MonitoringEffectiveView):
         return response
 
 
-class MonitoringAssetListView(APIView):
-    permission_classes = (IsAuthenticated,)
+class MonitoringAssetPagination(LimitOffsetPagination):
+    default_limit = 50
+    max_limit = 1000
+
+
+@extend_schema(responses=MonitoringDiscoveredAssetSerializer(many=True))
+class MonitoringAssetListView(MonitoringAssetAPIView):
+    """List visible assets with enabled monitoring assignments and links to their configurations."""
+
+    pagination_class = MonitoringAssetPagination
 
     def get(self, request):
         assets = []
@@ -160,9 +183,7 @@ class MonitoringAssetListView(APIView):
                     "weight": assignment.weight,
                 }
             )
-        paginator = LimitOffsetPagination()
-        paginator.default_limit = 50
-        paginator.max_limit = 1000
+        paginator = self.pagination_class()
         page = paginator.paginate_queryset(assets, request, view=self)
         return paginator.get_paginated_response(page)
 
